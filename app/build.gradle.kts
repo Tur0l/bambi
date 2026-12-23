@@ -35,10 +35,10 @@ android {
         applicationId = "com.shieldstream.tv.tactil"
         minSdk = 21
         targetSdk = 35
-        // Versión de upstream + revisión del fork: 1.0.9.1 = 1.0.9 de grodri99 con nuestra revisión 1.
+        // Versión de upstream + revisión del fork: 1.0.10.1 = 1.0.10 de grodri99 con nuestra revisión 1.
         // versionCode = el de upstream ×100 + revisión, para que siempre suba al traer una versión nueva de upstream.
-        versionCode = 10901
-        versionName = "1.0.9.1"
+        versionCode = 11001
+        versionName = "1.0.10.1"
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
         buildConfigField("String", "RD_TOKEN", "\"$rdToken\"")

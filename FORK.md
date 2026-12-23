@@ -18,6 +18,8 @@ pantalla táctil que no son una tele. En una tele o caja Android TV la app se co
 - Puntuar en Trakt (al acabar en el reproductor y en la ficha): se elige tocando o deslizando por las estrellas y no se
   guarda nada hasta pulsar «Guardar».
 - «Sincronizar subtítulos» con botones: −1 s, −50 ms, Auto, +50 ms, +1 s y cerrar.
+- Filas de Inicio (Ajustes) y retardo del audio (reproductor) con botones: en la tele van con ◀ ▶.
+- Avanzar con el dedo hasta el final se queda 5 s antes, como con el mando: no da el vídeo por visto sin querer.
 - Bloqueo infantil en el reproductor (candado arriba a la derecha; se quita manteniéndolo pulsado). También vale para los
   botones de unos auriculares Bluetooth.
 - Asistente: el teclado sale al tocar los campos de clave, y «Todo listo» se puede deslizar hasta «Empezar a ver».
@@ -43,8 +45,8 @@ pantalla táctil que no son una tele. En una tele o caja Android TV la app se co
 
 ## Versiones
 
-`1.0.9.1` = la 1.0.9 de grodri99 + la revisión 1 del fork. Al traer una versión nueva del original se pasa a
-`1.0.10.1`… El `versionCode` es el de upstream ×100 + la revisión (`10901`), así siempre sube.
+`1.0.10.1` = la 1.0.10 de grodri99 + la revisión 1 del fork. Al traer una versión nueva del original se pasa a
+`1.0.11.1`… El `versionCode` es el de upstream ×100 + la revisión (`11001`), así siempre sube.
 
 ## Mantenimiento
 
@@ -60,7 +62,7 @@ pantalla táctil que no son una tele. En una tele o caja Android TV la app se co
   Que no haya conflictos no quiere decir que encaje: en la 1.0.9 la fusión dejó dos `setAudioProcessors` seguidos y
   anulaba el realce de voces. Mirar también a mano lo que upstream haya tocado en el reproductor y en el audio, y lo
   nuevo que solo responda a teclas o al foco (con el dedo ningún elemento coge el foco). Pruebas del fork:
-  `StereoDownmixTest`, `PlayerTouchCardsTest`, `PlayerTouchSessionTest`, `TouchRatingDialogTest` y `TouchRowsTest`.
+  `StereoDownmixTest`, `PlayerTouchCardsTest`, `PlayerTouchSessionTest`, `TouchRatingDialogTest`, `TouchRowsTest`, `TouchOptionRowTest` y `TouchHomeRowsTest`.
 
 - Compilar la versión publicable: la clave de firma **no está en el repo**; su ruta y contraseñas van en
   `local.properties` (`releaseStoreFile`, `releaseStorePassword`, `releaseKeyAlias`, `releaseKeyPassword`), y un

@@ -12,4 +12,6 @@
     <string name="touch_sync_failed">No reliable match found. Try the buttons, or other subtitles.</string>
     <string name="touch_sync_approximate">Approximate: it may be a second or two off. Fine-tune it, or press Auto again in another scene.</string>
     <string name="touch_sync_reset">Reset</string>
+    <string name="touch_audio_delay_hint">Tap here to reset</string>
+    <string name="touch_home_rows_hint">▲ ▼ move the row · Tap its name to show or hide it</string>
 </resources>

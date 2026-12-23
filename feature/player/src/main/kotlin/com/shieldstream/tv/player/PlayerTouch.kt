@@ -311,8 +311,7 @@ internal class PlayerTouch(val enabled: Boolean, context: Context, private val t
 
     private fun seekBy(stepMs: Long) {
         val p = bridge.player() ?: return
-        val duration = p.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        p.seekTo((p.currentPosition + stepMs).coerceIn(0L, duration))
+        p.seekTo(seekTarget(p.currentPosition, stepMs, p.duration)) // Nunca hasta el final exacto: ver seekTarget
         bridge.feedback(if (stepMs < 0) "« ${-stepMs / 1000} s" else "${stepMs / 1000} s »")
         bridge.showControls()
     }
@@ -331,7 +330,8 @@ internal class PlayerTouch(val enabled: Boolean, context: Context, private val t
         val p = bridge.player() ?: return
         val duration = p.duration.takeIf { it > 0 } ?: return
         if (bridge.scrubMs() == null) scrubStart()
-        bridge.setScrubMs(targetMs.coerceIn(0L, duration))
+        val from = p.currentPosition
+        bridge.setScrubMs(seekTarget(from, targetMs - from, duration))
         bridge.showControls()
     }
 

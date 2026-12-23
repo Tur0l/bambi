@@ -65,4 +65,24 @@ class PlayerTouchSessionTest {
         assertFalse(button(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
         assertEquals(SessionResult.RESULT_SUCCESS, command(Player.COMMAND_PLAY_PAUSE))
     }
+
+    @Test
+    fun `avanzar hasta el final se queda unos segundos antes y no da el video por visto`() {
+        every { player.currentPosition } returns 594_000L
+        assertTrue(button(KeyEvent.KEYCODE_MEDIA_NEXT))
+        verify(exactly = 1) { player.seekTo(595_000L) }
+
+        var scrub: Long? = 100_000L
+        val b = touch.bridge
+        touch.bridge = PlayerTouchBridge(
+            player = b.player, scrubMs = { scrub }, setScrubMs = { scrub = it }, resumeAfterScrub = b.resumeAfterScrub,
+            setResumeAfterScrub = b.setResumeAfterScrub, controlsVisible = b.controlsVisible, setControlsVisible = b.setControlsVisible,
+            showControls = b.showControls, tracksOpen = b.tracksOpen, setTracksOpen = b.setTracksOpen, syncOpen = b.syncOpen,
+            feedback = b.feedback, focusPlayer = b.focusPlayer, onBack = b.onBack, setVideoFit = b.setVideoFit,
+        )
+        touch.seekBarSeek(1f, done = false)
+        assertEquals(595_000L, scrub)
+        touch.seekBarSeek(0.5f, done = false)
+        assertEquals(300_000L, scrub)
+    }
 }
