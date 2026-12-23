@@ -28,6 +28,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true // Fork táctil: TouchRatingDialogTest con Robolectric
     }
 }
 
@@ -55,4 +56,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
+    testImplementation(libs.robolectric) // Fork táctil
+    testImplementation(libs.androidx.test.core) // Fork táctil
+    testImplementation(libs.androidx.compose.ui.test.junit4) // Fork táctil
 }

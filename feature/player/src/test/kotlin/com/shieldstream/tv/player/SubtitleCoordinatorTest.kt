@@ -32,7 +32,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -165,6 +164,65 @@ class SubtitleCoordinatorTest {
     }
 
     @Test
+    fun `a longer second read synchronizes when the first sample is too short`() = runBlocking {
+        val timings = listOf(
+            0L to 600L, 2_000L to 2_500L, 4_500L to 5_200L, 8_000L to 8_700L,
+            10_000L to 10_500L, 14_000L to 14_800L, 16_000L to 16_500L, 20_000L to 20_700L,
+            23_000L to 23_500L, 25_000L to 25_800L, 28_000L to 28_500L, 31_000L to 31_700L,
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val subtitleFile = File.createTempFile("short-reference", ".srt").apply {
+            writeText(
+                timings.mapIndexed { index, (start, end) ->
+                    "${index + 1}\n${srtTime(start)} --> ${srtTime(end)}\nText $index\n"
+                }.joinToString("\n"),
+            )
+        }
+        val repository = FakeSubtitleRepository(subtitleFile)
+        val tracks = englishTextTracks()
+        val player = mockk<Player>(relaxed = true) {
+            every { currentTracks } returns tracks
+            every { currentPosition } returns 0L
+        }
+        var parameters = TrackSelectionParameters.DEFAULT
+        every { player.trackSelectionParameters } answers { parameters }
+        every { player.trackSelectionParameters = any() } answers { parameters = firstArg() }
+        val full = SubtitleSync.intervalsOf(parse(subtitleFile))
+        val shortRead = FakeReferenceReader(full.take(4))
+        var longerReads = 0
+        val reader = object : EmbeddedReferenceReader {
+            override suspend fun read(sourceUrl: String, positionMs: Long) = shortRead.read(sourceUrl, positionMs)
+            override suspend fun readMore(sourceUrl: String, positionMs: Long, targetCues: Int): ReferenceReadResult {
+                longerReads++
+                return FakeReferenceReader(full).read(sourceUrl, positionMs)
+            }
+        }
+        val coordinator = SubtitleCoordinator(
+            scope = scope,
+            subtitles = repository,
+            subtitlePreference = SubtitlePreference.SPANISH,
+            texts = mockk<Texts>(relaxed = true),
+            media = { PlaybackMedia(MediaType.MOVIE, "tt1", "Movie", "Movie", 2026) },
+            playingFileName = { "Movie.2026.mkv" },
+            sourceUrl = { "https://video.test/movie.mkv" },
+            player = { player },
+            notify = {},
+            referenceReader = reader,
+        )
+
+        try {
+            coordinator.onTracksChanged(player, tracks)
+            withTimeout(8_000) { while (coordinator.syncStatus.value !is SyncStatus.Auto) delay(25) }
+
+            assertEquals(1, longerReads)
+            assertTrue(coordinator.syncStatus.value is SyncStatus.Auto)
+        } finally {
+            scope.cancel()
+            subtitleFile.delete()
+        }
+    }
+
+    @Test
     fun `manual subtitle selection also uses a downloaded English reference`() = runBlocking {
         val timings = listOf(
             0L to 600L, 2_000L to 2_500L, 4_500L to 5_200L, 8_000L to 8_700L,
@@ -214,7 +272,7 @@ class SubtitleCoordinatorTest {
     }
 
     @Test
-    fun `retry samples current position and failed replacement preserves active timing`() = runBlocking {
+    fun `retry samples current position and a failed replacement shows the new subtitle unsynced`() = runBlocking {
         val timings = listOf(
             0L to 600L, 2_000L to 2_500L, 4_500L to 5_200L, 8_000L to 8_700L,
             10_000L to 10_500L, 14_000L to 14_800L, 16_000L to 16_500L, 20_000L to 20_700L,
@@ -257,21 +315,90 @@ class SubtitleCoordinatorTest {
             assertEquals(listOf(0L, 1_800_000L), reader.positions)
 
             val previous = coordinator.activeExternal.value
-            val previousTiming = coordinator.subtitleTiming.value
-            val previousStatus = coordinator.syncStatus.value
             reader.failNext = true
             coordinator.download(repository.result)
             withTimeout(5_000) { while (reader.positions.size < 3) delay(25) }
             delay(100)
 
-            assertSame(previous, coordinator.activeExternal.value)
-            assertEquals(previousTiming, coordinator.subtitleTiming.value)
-            assertEquals(previousStatus, coordinator.syncStatus.value)
-            assertEquals(ExternalSubsState.Attached(previous!!.label), coordinator.externalSubs.value)
+            // El nuevo se ve en cuanto se descarga, aunque luego no se pueda sincronizar.
+            val replacement = coordinator.activeExternal.value
+            assertTrue(replacement != null && replacement !== previous)
+            assertEquals(SubtitleTiming(), coordinator.subtitleTiming.value)
+            assertTrue(coordinator.syncStatus.value !is SyncStatus.Auto && coordinator.syncStatus.value !is SyncStatus.Collecting)
+            assertEquals(ExternalSubsState.Attached(replacement!!.label), coordinator.externalSubs.value)
         } finally {
             scope.cancel()
             subtitleFile.delete()
         }
+    }
+
+    /** Fork táctil: frases muy regulares = varios desfases casi igual de buenos, así que ninguno es fiable. */
+    private suspend fun syncAmbiguous(approximate: Boolean, check: (SubtitleCoordinator, afterDownload: SubtitleTiming) -> Unit) {
+        val reference = List(20) { SubInterval(it * 4_000L, it * 4_000L + 1_200L) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val subtitleFile = File.createTempFile("ambiguous-subtitle", ".srt").apply {
+            writeText(
+                reference.mapIndexed { i, r -> "${i + 1}\n${srtTime(r.startMs + 5_000)} --> ${srtTime(r.endMs + 5_000)}\nText $i\n" }
+                    .joinToString("\n"),
+            )
+        }
+        val repository = FakeSubtitleRepository(subtitleFile)
+        val reader = FakeReferenceReader(reference)
+        val coordinator = SubtitleCoordinator(
+            scope = scope,
+            subtitles = repository,
+            subtitlePreference = SubtitlePreference.SPANISH,
+            texts = mockk<Texts>(relaxed = true),
+            media = { PlaybackMedia(MediaType.MOVIE, "tt1", "Movie", "Movie", 2026) },
+            playingFileName = { "Movie.2026.mkv" },
+            sourceUrl = { "https://video.test/movie.mkv" },
+            player = { mockk<Player>(relaxed = true) },
+            notify = {},
+            referenceReader = reader,
+            approximateAllowed = { approximate },
+        )
+        try {
+            coordinator.download(repository.result)
+            withTimeout(8_000) { while (coordinator.syncStatus.value != SyncStatus.Unsure) delay(25) }
+            val afterDownload = coordinator.subtitleTiming.value
+            coordinator.autoSyncNow()
+            withTimeout(8_000) { while (coordinator.syncStatus.value is SyncStatus.Collecting) delay(25) }
+            check(coordinator, afterDownload)
+        } finally {
+            scope.cancel()
+            subtitleFile.delete()
+        }
+    }
+
+    @Test
+    fun `on touch pressing auto applies the best approximate offset`() = runBlocking {
+        syncAmbiguous(approximate = true) { coordinator, afterDownload ->
+            assertEquals("recién descargado se queda como viene", SubtitleTiming(), afterDownload)
+            assertEquals(-5_000.0, coordinator.subtitleTiming.value.offsetMs.toDouble(), 200.0)
+            assertEquals(SyncStatus.Off, coordinator.syncStatus.value)
+        }
+    }
+
+    @Test
+    fun `on tv an unsure auto sync leaves the subtitle untouched`() = runBlocking {
+        syncAmbiguous(approximate = false) { coordinator, _ ->
+            assertEquals(SubtitleTiming(), coordinator.subtitleTiming.value)
+            assertEquals(SyncStatus.Unsure, coordinator.syncStatus.value)
+        }
+    }
+
+    @Test
+    fun `a weak approximate offset needs the other sample to agree`() {
+        // Resultados reales del 20-dic-2026 con un subtítulo CAM: a mano cuadraba con 39 s en el minuto 14.
+        val short = SyncResult(SubtitleTiming(38_440), 0.547f, 1.114f, 20)
+        val long = SyncResult(SubtitleTiming(39_400), 0.449f, 1.108f, 60)
+        assertEquals(SubtitleTiming(39_400), approximateTiming(listOf(short, long)))
+        assertNull(approximateTiming(listOf(long)))
+        assertNull(approximateTiming(listOf(short.copy(timing = SubtitleTiming(-70_000)), long)))
+        assertNull(approximateTiming(listOf(short, long.copy(correlation = 0.3f))))
+        // Minuto 26: se parece bastante, vale por sí solo.
+        assertEquals(SubtitleTiming(46_870), approximateTiming(listOf(SyncResult(SubtitleTiming(46_870), 0.663f, 1.108f, 60))))
+        assertNull(approximateTiming(emptyList()))
     }
 
     @Test

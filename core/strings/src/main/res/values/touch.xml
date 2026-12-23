@@ -4,4 +4,12 @@
     <string name="player_touch_brightness">Brightness %1$d %%</string>
     <string name="player_touch_volume">Volume %1$d %%</string>
     <string name="player_touch_locked">Locked · press and hold the lock to unlock</string>
+    <string name="touch_rating_help">Tap or slide across the stars</string>
+    <string name="touch_rating_save">Save</string>
+    <string name="touch_rating_later">Not now</string>
+    <string name="touch_rating_failed">Could not save. Try again.</string>
+    <string name="touch_sync_close">Close</string>
+    <string name="touch_sync_failed">No reliable match found. Try the buttons, or other subtitles.</string>
+    <string name="touch_sync_approximate">Approximate: it may be a second or two off. Fine-tune it, or press Auto again in another scene.</string>
+    <string name="touch_sync_reset">Reset</string>
 </resources>

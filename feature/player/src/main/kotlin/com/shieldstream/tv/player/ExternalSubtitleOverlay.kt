@@ -75,7 +75,7 @@ internal fun ExternalSubtitleOverlay(
 }
 
 @Composable
-internal fun SubtitleSyncBar(timing: SubtitleTiming, status: SyncStatus, modifier: Modifier = Modifier) {
+internal fun SubtitleSyncBar(timing: SubtitleTiming, status: SyncStatus, modifier: Modifier = Modifier, touchControls: (@Composable () -> Unit)? = null) {
     val texts = rememberTexts()
     Column(
         modifier
@@ -102,6 +102,7 @@ internal fun SubtitleSyncBar(timing: SubtitleTiming, status: SyncStatus, modifie
             Text(statusText, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(10.dp))
+        touchControls?.let { it(); return@Column } // Fork táctil: botones en vez de la ayuda del mando
         Text(
             text = localizedStringResource(StringsR.string.player_0_1_s_1_s_ok_auto),
             color = Color.White.copy(alpha = 0.55f),

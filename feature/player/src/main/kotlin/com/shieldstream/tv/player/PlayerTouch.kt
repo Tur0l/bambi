@@ -3,6 +3,7 @@ package com.shieldstream.tv.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.media.AudioManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -20,7 +21,13 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.IntentCompat
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.Player
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.shieldstream.tv.model.VideoFit
 import com.shieldstream.tv.strings.R as StringsR
 import com.shieldstream.tv.strings.Texts
@@ -434,6 +441,68 @@ internal class PlayerTouch(val enabled: Boolean, context: Context, private val t
             onLock = ::lock,
         )
     }
+
+    /**
+     * Botones de los auriculares, relojes y mandos Bluetooth (llegan por la MediaSession, no como teclas de la
+     * pantalla): con el bloqueo infantil no hacen nada, y anterior/siguiente son ±10 s. De serie «anterior» vuelve al
+     * minuto 0. Unos mandan teclas (onMediaButtonEvent) y otros, como los LE Audio, órdenes (onPlayerCommandRequest).
+     */
+    val sessionCallback: MediaSession.Callback = object : MediaSession.Callback {
+        @androidx.annotation.OptIn(UnstableApi::class)
+        override fun onMediaButtonEvent(session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent): Boolean {
+            if (locked) {
+                lockHint++
+                return true
+            }
+            val key = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+            when (key?.keyCode) {
+                android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> seekBy(-TOUCH_SEEK_STEP_MS)
+                android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> seekBy(TOUCH_SEEK_STEP_MS)
+                else -> return false
+            }
+            return true
+        }
+
+        override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+            if (locked) {
+                lockHint++
+                return SessionError.ERROR_PERMISSION_DENIED
+            }
+            when (playerCommand) {
+                Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> seekBy(-TOUCH_SEEK_STEP_MS)
+                Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> seekBy(TOUCH_SEEK_STEP_MS)
+                else -> return SessionResult.RESULT_SUCCESS
+            }
+            return SessionResult.RESULT_INFO_SKIPPED
+        }
+    }
+
+    /** Botones de la barra «Sincronizar subtítulos»; null en la tele, que se queda con la ayuda del mando. */
+    fun syncControls(viewModel: PlayerViewModel, onClose: () -> Unit): (@Composable () -> Unit)? =
+        if (!enabled) null else ({
+            val notice by viewModel.notice.collectAsStateWithLifecycle()
+            val status by viewModel.syncStatus.collectAsStateWithLifecycle()
+            val timing by viewModel.subtitleTiming.collectAsStateWithLifecycle()
+            TouchSyncControls(
+                onShift = viewModel::adjustSubtitleOffset,
+                onAuto = (viewModel::autoSyncNow).takeIf { viewModel.autoSyncAvailable },
+                onClose = onClose,
+                notice = notice,
+                working = status is SyncStatus.Collecting,
+                offsetMs = timing.offsetMs,
+            )
+        })
+
+    /** Puntuar en Trakt al acabar. */
+    @Composable
+    fun RatingCard(viewModel: PlayerViewModel, state: RatingPromptState, modifier: Modifier) = TouchRatingCard(
+        state = state,
+        // La nota se lee del ViewModel y no de [state]: deslizando llegan varios cambios antes de recomponer.
+        onPick = { star -> (viewModel.ratingPrompt.value as? RatingPromptState.Showing)?.let { viewModel.changeRating(star - it.value) } },
+        onSave = viewModel::saveRating,
+        onDismiss = viewModel::dismissRating,
+        modifier = modifier,
+    )
 
     /** Candado del bloqueo infantil: encima de TODO el reproductor. */
     @Composable

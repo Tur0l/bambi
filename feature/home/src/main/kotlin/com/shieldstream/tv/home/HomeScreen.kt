@@ -1,8 +1,5 @@
 package com.shieldstream.tv.home
 
-import com.shieldstream.tv.ui.touch.LocalTouchUi
-import com.shieldstream.tv.ui.touch.touchPullDown
-import com.shieldstream.tv.ui.touch.touchSwipeUp
 import com.shieldstream.tv.ui.theme.AppSpacing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -70,6 +67,7 @@ fun HomeScreen(
     LaunchedEffect(filter) { viewModel.load(filter) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val hidden by viewModel.hiddenCategories.collectAsStateWithLifecycle()
+    val trailersEnabled by viewModel.billboardTrailers.collectAsStateWithLifecycle()
 
     when (val s = state) {
         HomeUiState.Loading -> Column(Modifier.fillMaxSize().background(BillboardBackground)) {
@@ -101,6 +99,7 @@ fun HomeScreen(
                     else -> Category.forFilter(filter).filter { it.name !in hidden }.ifEmpty { Category.forFilter(filter) }
                 }
             },
+            trailersEnabled = trailersEnabled,
             onItemClick = { item ->
                 viewModel.cancelBackgroundPrefetch()
                 onItemClick(item)
@@ -126,6 +125,7 @@ fun HomeScreen(
             onRemoveMyList = viewModel::removeFromMyList,
             onMarkUpNextWatched = viewModel::markUpNextWatched,
             onRemoveUpNext = viewModel::removeUpNext,
+            onNearEnd = viewModel::loadMore,
             topBar = topBar,
             topBarRequester = topBarRequester,
             focusTopBar = focusTopBar,
@@ -149,6 +149,7 @@ private fun HomeContent(
     rows: List<CatalogRow>,
     featured: List<FeaturedItem>,
     categories: List<Category>,
+    trailersEnabled: Boolean,
     onItemClick: (CatalogItem) -> Unit,
     onContinueClick: (CatalogItem, ContinueInfo) -> Unit,
     onNewEpisodeClick: (CatalogItem, Episode) -> Unit,
@@ -159,6 +160,7 @@ private fun HomeContent(
     onRemoveMyList: (CatalogItem) -> Unit,
     onMarkUpNextWatched: (CatalogItem, Episode) -> Unit,
     onRemoveUpNext: (CatalogItem, Episode) -> Unit,
+    onNearEnd: (String) -> Unit = {},
     topBar: @Composable (Modifier) -> Unit,
     topBarRequester: FocusRequester,
     focusTopBar: () -> Unit,
@@ -181,21 +183,13 @@ private fun HomeContent(
     LaunchedEffect(parkingFocus) {
         if (parkingFocus) runCatching { parkingRequester.requestFocus() }
     }
-    val touchUi = LocalTouchUi.current
     Box(
         Modifier
             .fillMaxSize()
             .focusRequester(parkingRequester)
             .onFocusChanged { if (it.hasFocus && !it.isFocused) parkingFocus = false }
             .focusProperties { canFocus = parkingFocus }
-            .focusTarget()
-            // Fork táctil: deslizar hacia arriba en la portada = ▼ a las filas; tirar hacia abajo con las filas
-            // arriba del todo = ▲ de vuelta a la portada.
-            .touchSwipeUp(enabled = touchUi && !inRows && rows.isNotEmpty()) { switchView { inRows = true } }
-            .touchPullDown(enabled = touchUi && inRows) {
-                topFocus = if (featured.isNotEmpty()) TopFocus.HERO else TopFocus.CHIPS
-                switchView { inRows = false }
-            },
+            .focusTarget(),
     ) {
         if (inRows && rows.isNotEmpty()) saveable.SaveableStateProvider("rows") {
             RowsBrowser(
@@ -208,6 +202,7 @@ private fun HomeContent(
                 onRemoveMyList = onRemoveMyList,
                 onMarkUpNextWatched = onMarkUpNextWatched,
                 onRemoveUpNext = onRemoveUpNext,
+                onNearEnd = onNearEnd,
                 onExitTop = {
                     topFocus = TopFocus.CHIPS
                     switchView { inRows = false }
@@ -221,6 +216,7 @@ private fun HomeContent(
             Billboard(
                 featured = featured,
                 categories = categories,
+                trailersEnabled = trailersEnabled,
                 initialFocus = topFocus,
                 onFocusChange = { topFocus = it },
                 onItemClick = onItemClick,

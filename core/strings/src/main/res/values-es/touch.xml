@@ -4,4 +4,12 @@
     <string name="player_touch_brightness">Brillo %1$d %%</string>
     <string name="player_touch_volume">Volumen %1$d %%</string>
     <string name="player_touch_locked">Bloqueado · mantén pulsado el candado para desbloquear</string>
+    <string name="touch_rating_help">Toca o desliza el dedo por las estrellas</string>
+    <string name="touch_rating_save">Guardar</string>
+    <string name="touch_rating_later">Ahora no</string>
+    <string name="touch_rating_failed">No se pudo guardar. Inténtalo de nuevo.</string>
+    <string name="touch_sync_close">Cerrar</string>
+    <string name="touch_sync_failed">No he encontrado un ajuste fiable. Prueba con los botones o con otros subtítulos.</string>
+    <string name="touch_sync_approximate">Ajuste aproximado: puede irse un par de segundos. Afínalo con los botones o pulsa Auto en otra escena.</string>
+    <string name="touch_sync_reset">Quitar ajuste</string>
 </resources>

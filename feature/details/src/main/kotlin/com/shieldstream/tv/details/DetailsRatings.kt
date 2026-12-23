@@ -48,6 +48,8 @@ import com.shieldstream.tv.ui.component.AppIcons
 import com.shieldstream.tv.ui.component.BottomActionDialog
 import com.shieldstream.tv.ui.component.TvButton
 import com.shieldstream.tv.ui.component.tvClickable
+import com.shieldstream.tv.ui.touch.TouchMode
+import com.shieldstream.tv.ui.touch.touchStars
 
 // Ficha → puntuar en Trakt y ver las puntuaciones.
 
@@ -108,7 +110,8 @@ internal fun RatingPickerDialog(
             }
             is TraktRatingsState.Ready -> {
                 Text(
-                    text = localizedStringResource(StringsR.string.details_rating_picker_help),
+                    // Fork táctil: el texto habla del mando.
+                    text = localizedStringResource(if (TouchMode.enabled) StringsR.string.touch_rating_help else StringsR.string.details_rating_picker_help),
                     color = Grey,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
@@ -134,6 +137,9 @@ internal fun RatingPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 ) {
+                    if (TouchMode.enabled) { // Fork táctil
+                        TvButton(localizedStringResource(StringsR.string.touch_rating_save), onClick = { onSave(selected) }, enabled = !ratings.saving)
+                    }
                     if (currentRating != null) {
                         TvButton(
                             text = localizedStringResource(StringsR.string.details_remove_rating),
@@ -188,10 +194,11 @@ private fun RatingStarsControl(
             .clip(AppShapes.Control)
             .background(if (focused) Color.White.copy(alpha = 0.08f) else Color.Transparent)
             .border(1.dp, if (focused) Color.White.copy(alpha = 0.65f) else Color.Transparent, AppShapes.Control)
-            .tvClickable(enabled = enabled, onClick = onSave)
+            // Fork táctil: con el dedo solo guarda el botón Guardar; un toque al lado de las estrellas no hace nada.
+            .tvClickable(enabled = enabled, onClick = { if (!TouchMode.enabled) onSave() })
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.touchStars(10, enabled, onChange), horizontalArrangement = Arrangement.spacedBy(4.dp)) { // Fork táctil: touchStars
             for (star in 1..10) {
                 Icon(
                     imageVector = AppIcons.Star,

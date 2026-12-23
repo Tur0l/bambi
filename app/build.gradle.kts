@@ -20,6 +20,7 @@ fun seed(name: String): String = if (seedKeys) localProps.getProperty(name) ?: "
 fun privateProp(name: String): String = if (publicBuild) "" else localProps.getProperty(name)?.trim() ?: ""
 val rdToken: String = seed("rdToken")
 val subdlApiKey: String = seed("subdlApiKey")
+val openSubtitlesApiKey: String = seed("openSubtitlesApiKey")
 val tmdbApiKey: String = seed("tmdbApiKey")
 val traktClientId: String = localProps.getProperty("traktClientId")?.trim() ?: ""
 val traktClientSecret: String = privateProp("traktClientSecret")
@@ -34,14 +35,15 @@ android {
         applicationId = "com.shieldstream.tv.tactil"
         minSdk = 21
         targetSdk = 35
-        // Versión de upstream + revisión del fork: 1.0.8.1 = 1.0.8 de grodri99 con nuestra revisión 1.
+        // Versión de upstream + revisión del fork: 1.0.9.1 = 1.0.9 de grodri99 con nuestra revisión 1.
         // versionCode = el de upstream ×100 + revisión, para que siempre suba al traer una versión nueva de upstream.
-        versionCode = 10803
-        versionName = "1.0.8.3"
+        versionCode = 10901
+        versionName = "1.0.9.1"
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
         buildConfigField("String", "RD_TOKEN", "\"$rdToken\"")
         buildConfigField("String", "SUBDL_API_KEY", "\"$subdlApiKey\"")
+        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$openSubtitlesApiKey\"")
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"$traktClientId\"")
         buildConfigField("String", "TRAKT_CLIENT_SECRET", "\"$traktClientSecret\"")

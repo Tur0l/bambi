@@ -29,6 +29,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true // Fork táctil: pruebas de los botones táctiles con Robolectric
     }
 }
 
@@ -51,6 +52,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.media3.common)
+    implementation(libs.media3.session) // MediaSession: mandos, Asistente y otras apps (#22)
+    implementation(libs.vad.webrtc) // Detector de voz para sincronizar subtítulos por el audio
     implementation(libs.media3.transformer) // miniaturas al buscar (ExperimentalFrameExtractor)
     implementation(libs.media3.effect)
     implementation(libs.androidx.concurrent.futures)
@@ -63,6 +66,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core) // Fork táctil
+    testImplementation(libs.androidx.compose.ui.test.junit4) // Fork táctil
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)

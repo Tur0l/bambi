@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,19 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.composed
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.LazyListState
 import kotlin.math.abs
 
 /**
@@ -108,65 +105,6 @@ fun ProvideTouchUi(enabled: Boolean, content: @Composable () -> Unit) {
 }
 
 /**
- * Deslizar hacia arriba sobre una pantalla que no se desplaza (la portada del Inicio): en la tele se pasa a las
- * filas con ▼; con el dedo, con este gesto. No consume nada: las filas horizontales de dentro siguen funcionando.
- */
-fun Modifier.touchSwipeUp(enabled: Boolean, onSwipe: () -> Unit): Modifier = if (!enabled) this else composed {
-    val latest by rememberUpdatedState(onSwipe)
-    val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
-    pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            var fired = false
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Final)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                val dx = change.position.x - down.position.x
-                val dy = change.position.y - down.position.y
-                if (!fired && dy < -threshold && abs(dy) > 1.5f * abs(dx)) {
-                    fired = true
-                    latest()
-                }
-            } while (change.pressed)
-        }
-    }
-}
-
-/**
- * Tirar hacia abajo cuando la lista de dentro ya está arriba del todo (las filas del Inicio): vuelve a la vista de
- * encima, como ▲ en la primera fila con el mando. Escucha el desplazamiento anidado, así que solo salta con lo que la
- * lista no ha podido usar.
- */
-fun Modifier.touchPullDown(enabled: Boolean, onPull: () -> Unit): Modifier = if (!enabled) this else composed {
-    val latest by rememberUpdatedState(onPull)
-    val threshold = with(LocalDensity.current) { SWIPE_THRESHOLD.toPx() }
-    val connection = remember(threshold) {
-        object : NestedScrollConnection {
-            var pulled = 0f
-            var fired = false
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    if (available.y > 0f && consumed.y == 0f) pulled += available.y else if (consumed.y != 0f) pulled = 0f
-                    if (!fired && pulled > threshold) {
-                        fired = true
-                        latest()
-                    }
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                pulled = 0f
-                fired = false
-                return Velocity.Zero
-            }
-        }
-    }
-    nestedScroll(connection)
-}
-
-/**
  * Deslizar a los lados sobre algo que en la tele cambia con ◀ ▶ (el carrusel de destacados del Inicio).
  * [onSwipe] recibe true si se desliza hacia la izquierda (= siguiente). Al deslizar no salta el toque de abrir.
  */
@@ -196,7 +134,50 @@ fun Modifier.touchSwipeHorizontal(enabled: Boolean, onSwipe: (forward: Boolean) 
 
 private val HORIZONTAL_SWIPE_THRESHOLD = 48.dp
 
-private val SWIPE_THRESHOLD = 72.dp
+/**
+ * Fila de [stars] estrellas que en la tele se cambia con ◀ ▶: se elige tocando o deslizando el dedo por ella. Solo
+ * elige; guardar es siempre otro toque, para que un roce no mande una nota a Trakt.
+ */
+fun Modifier.touchStars(stars: Int, enabled: Boolean = true, onPick: (Int) -> Unit): Modifier =
+    if (!TouchMode.enabled || !enabled) this else composed {
+        val latest by rememberUpdatedState(onPick)
+        pointerInput(stars) {
+            awaitEachGesture {
+                fun starAt(x: Float) = (x / size.width * stars).toInt().coerceIn(0, stars - 1) + 1
+                val down = awaitFirstDown()
+                down.consume()
+                latest(starAt(down.position.x))
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    change.consume()
+                    if (!change.pressed) break
+                    latest(starAt(change.position.x))
+                }
+            }
+        }.padding(vertical = STARS_TOUCH_PADDING)
+    }
+
+/** Las estrellas son bajas para un dedo: zona de toque de más, por arriba y por abajo. */
+private val STARS_TOUCH_PADDING = 10.dp
+
+/**
+ * Catálogo infinito: en la tele la tanda siguiente se pide cuando el FOCO se acerca al final de la fila; con el dedo el
+ * foco no se mueve, así que se mira hasta dónde se ha deslizado. Una fila que no se ha tocado no pide nada, salvo que
+ * quepa entera en la pantalla: ahí no hay nada que deslizar y se quedaría corta para siempre.
+ */
+@Composable
+fun LazyListState.touchNearEnd(enabled: Boolean, margin: Int, onNearEnd: () -> Unit): LazyListState {
+    if (!enabled || !LocalTouchUi.current) return this
+    val latest by rememberUpdatedState(onNearEnd)
+    LaunchedEffect(this, margin) {
+        snapshotFlow {
+            val moved = firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0
+            val fits = !canScrollForward && !canScrollBackward
+            Triple(layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1, layoutInfo.totalItemsCount, moved || fits)
+        }.collect { (last, total, ready) -> if (ready && total > 0 && last >= total - margin) latest() }
+    }
+    return this
+}
 
 /** Tiempo que se dejan ver las barras del sistema antes de volver a esconderlas. */
 private const val SYSTEM_BARS_VISIBLE_MS = 2_000L

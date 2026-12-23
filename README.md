@@ -136,6 +136,8 @@ aparece un código (y un QR), lo escribes en el móvil y listo.
 
 - **Portada** estilo Netflix con logos de los títulos, edad recomendada, nota y etiquetas ("Recién llegada",
   "La película del momento"…).
+- **Tráiler en la portada:** con el destacado enfocado, a los 2,5 s se reproduce el avance **sin sonido** y se
+  detiene al moverte, como en Netflix. Se puede desactivar en Ajustes y se ignora con la interfaz ligera.
 - Pestañas **Inicio · Series · Películas · Mi lista** y **categorías** (Dramas, Thrillers, Estados de ánimo,
   Policiacas…). En Ajustes eliges qué categorías se ven.
 - **Mi lista**: guarda películas y series desde su ficha; tiene su propia pestaña (con filtro Todo / Series /
@@ -231,7 +233,8 @@ aparece un código (y un QR), lo escribes en el móvil y listo.
 <p align="center"><img src="docs/screenshots/11-buscar.jpg" alt="Buscar" width="760" /></p>
 
 Teclado en pantalla pensado para el mando (ABC o QWERTY, con Ñ) o el teclado del sistema, resultados al momento
-y, sin escribir nada, **lo más visto hoy**.
+y, sin escribir nada, **lo más visto hoy**. Si la tele tiene reconocedor de voz, el micrófono de la barra dicta la
+búsqueda en el idioma de la app; en cajas sin reconocedor el botón no aparece.
 
 ### Ajustes y guía de configuración
 
@@ -397,6 +400,9 @@ flowchart LR
 - Subtítulos: **OpenSubtitles**, **Podnapisi**, **SubDL**.
 - Muchas funciones de la 1.0.7 vienen de **[Franklix](https://github.com/javiermolinar/franklix)** (GPL-3.0),
   el fork de Bambi de Javier Molina.
+- Colaboradores: **[raulfdeztdo](https://github.com/raulfdeztdo)** (versión de escritorio para macOS, en la rama
+  `macos`), **[jchicano](https://github.com/jchicano)** (búsqueda por voz y tráiler de portada) y
+  **[uxio90](https://github.com/uxio90)** (arreglo de AllDebrid). ¡Gracias!
 - Reproducción: **[AndroidX Media3](https://github.com/androidx/media)** y **[dav1d](https://code.videolan.org/videolan/dav1d)**.
   El lector de MKV tolerante es una copia modificada de `MatroskaExtractor` de Media3 (Apache 2.0).
 

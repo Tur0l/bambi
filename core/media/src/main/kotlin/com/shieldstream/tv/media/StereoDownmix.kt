@@ -31,6 +31,13 @@ internal object StereoDownmix {
     /** Margen para que la suma de canales no sature (el LFE se descarta: un móvil no lo reproduce). */
     private const val GAIN = 0.65f
 
+    /**
+     * Procesadores de la salida de audio: los de upstream y, solo en el móvil, la mezcla a estéreo. La mezcla va la
+     * última a propósito: el realce de voces sube el canal central y tiene que actuar mientras aún existe.
+     */
+    fun chain(television: Boolean, vararg upstream: AudioProcessor): Array<AudioProcessor> =
+        if (television) arrayOf(*upstream) else arrayOf(*upstream, processor())
+
     fun processor(): AudioProcessor = ChannelMixingAudioProcessor().apply {
         putChannelMixingMatrix(ChannelMixingMatrix.create(1, 2))
         putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2))
