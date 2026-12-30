@@ -28,6 +28,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -52,6 +58,19 @@ val LocalTouchUi = staticCompositionLocalOf { false }
 object TouchMode {
     @Volatile
     var enabled: Boolean = false
+}
+
+/** La escala que calcula [ProvideTouchUi]; null si no la cambia (ver [TouchDialogScale]). */
+private val LocalTouchDensity = staticCompositionLocalOf<Density?> { null }
+
+/**
+ * Un Dialog es otra ventana y Compose le devuelve la densidad del sistema: en el móvil quedaban 369 dp de alto en vez de
+ * 540 y los paneles laterales salían enormes. Dentro de esto vuelven a la escala del resto de la app.
+ */
+@Composable
+fun TouchDialogScale(content: @Composable () -> Unit) {
+    val density = LocalTouchDensity.current
+    if (density == null) content() else CompositionLocalProvider(LocalDensity provides density, content = content)
 }
 
 /** Alto, en dp, para el que está diseñada la interfaz: una tele 1080p (960×540 dp). */
@@ -92,7 +111,7 @@ fun ProvideTouchUi(enabled: Boolean, content: @Composable () -> Unit) {
                 if (heightPx > 0f && fitted < system.density) Density(fitted, fontScale = 1f) else system
             }
             HideSystemBarsAgain()
-            CompositionLocalProvider(LocalTouchUi provides true, LocalDensity provides density) {
+            CompositionLocalProvider(LocalTouchUi provides true, LocalTouchDensity provides density, LocalDensity provides density) {
                 // Si el sistema saca sus barras (p.ej. con el gesto de atrás), la interfaz se aparta para que el menú de
                 // arriba no quede debajo de la barra de estado. La escala se calcula con el alto completo (arriba) para
                 // que no cambie el tamaño de todo mientras se ven.
@@ -177,6 +196,43 @@ fun LazyListState.touchNearEnd(enabled: Boolean, margin: Int, onNearEnd: () -> U
         }.collect { (last, total, ready) -> if (ready && total > 0 && last >= total - margin) latest() }
     }
     return this
+}
+
+/**
+ * Opciones que en la tele bajan a otra parte de la página moviendo el foco («Más episodios», «Similares»): con el dedo
+ * no hay foco y no hacían nada, así que se mueve la página hasta el hueco que lleva [target].
+ */
+class TouchJump internal constructor(private val height: Float) {
+    internal val requester = BringIntoViewRequester()
+
+    suspend fun go() {
+        if (TouchMode.enabled) requester.bringIntoView(Rect(0f, 0f, 1f, height))
+    }
+}
+
+/** [height]: lo que tiene que quedar a la vista por debajo del hueco. */
+@Composable
+fun rememberTouchJump(height: Dp): TouchJump {
+    val px = with(LocalDensity.current) { height.toPx() }
+    return remember(px) { TouchJump(px) }
+}
+
+fun Modifier.touchJumpTarget(jump: TouchJump): Modifier = if (TouchMode.enabled) bringIntoViewRequester(jump.requester) else this
+
+/** Historias («Tu año»): tocar a la izquierda = ◀, a la derecha = ▶ y en el centro = OK, como las del móvil. */
+fun Modifier.touchStories(onKey: (Key) -> Unit): Modifier = if (!TouchMode.enabled) this else composed {
+    val latest by rememberUpdatedState(onKey)
+    pointerInput(Unit) {
+        detectTapGestures { at ->
+            latest(
+                when {
+                    at.x < size.width / 3f -> Key.DirectionLeft
+                    at.x > size.width * 2 / 3f -> Key.DirectionRight
+                    else -> Key.DirectionCenter
+                },
+            )
+        }
+    }
 }
 
 /** Tiempo que se dejan ver las barras del sistema antes de volver a esconderlas. */

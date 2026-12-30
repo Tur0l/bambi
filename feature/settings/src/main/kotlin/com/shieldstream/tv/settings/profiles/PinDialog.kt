@@ -42,6 +42,7 @@ import com.shieldstream.tv.model.ProfilePin
 import com.shieldstream.tv.ui.component.AppIcons
 import com.shieldstream.tv.ui.component.tvClickable
 import kotlinx.coroutines.delay
+import com.shieldstream.tv.ui.touch.TouchDialogScale
 
 @Composable
 fun PinDialog(
@@ -71,6 +72,7 @@ fun PinDialog(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        TouchDialogScale { // Fork táctil
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -130,6 +132,7 @@ fun PinDialog(
                     PinKey("⌫") { pin = pin.dropLast(1) }
                 }
             }
+        }
         }
     }
 }

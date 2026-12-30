@@ -43,6 +43,7 @@ dependencies {
     implementation(libs.androidx.activity.compose) // Fork táctil: BackHandler en onBackKey
     implementation(libs.androidx.compose.ui.tooling.preview)
 
+    implementation(libs.zxing.core)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
 

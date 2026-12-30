@@ -65,6 +65,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -81,8 +82,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.C
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -100,6 +99,8 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onSleepTimerFinished: () -> Unit = onBack,
     viewModel: PlayerViewModel = hiltViewModel(),
+    pause: PauseInfoViewModel = hiltViewModel(),
+    handoff: HandoffViewModel = hiltViewModel(),
 ) {
     val player by viewModel.player.collectAsStateWithLifecycle()
     val videoInfo by viewModel.videoInfo.collectAsStateWithLifecycle()
@@ -175,6 +176,7 @@ fun PlayerScreen(
     var tracksOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = tracksOpen) { tracksOpen = false }
     var syncOpen by remember { mutableStateOf(false) }
+    var handoffOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = syncOpen) { syncOpen = false }
     LaunchedEffect(activeExternal) { if (activeExternal == null) syncOpen = false }
 
@@ -212,21 +214,52 @@ fun PlayerScreen(
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     var resumeAfterScrub by remember { mutableStateOf(false) }
     val scrubbing = scrubMs != null
-    val mediaUri = remember(player, scrubbing) {
-        player?.currentMediaItem?.localConfiguration?.uri
-            ?.takeUnless { player?.videoFormat?.codecs?.let { c -> c.startsWith("dvhe.05") || c.startsWith("dvh1.05") } == true }
+    val storyboardSource by viewModel.storyboardSource.collectAsStateWithLifecycle()
+    val storyboard = rememberStoryboard(player, storyboardSource.takeIf { thumbnailsEnabled }, viewModel.dataSourceFactory, scrubbing)
+    DisposableEffect(storyboard, scrubbing) {
+        viewModel.holdLoading(storyboard != null && scrubbing)
+        onDispose { viewModel.holdLoading(false) }
     }
-    val pqHdr = remember(player, scrubbing) {
-        player?.videoFormat?.let {
-            it.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || it.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
-        } ?: false
-    }
-    val videoMime = remember(player, scrubbing) { player?.videoFormat?.sampleMimeType }
-    val thumbs = rememberSeekThumbnails(mediaUri, pqHdr, videoMime, active = scrubbing)
 
     // Saltos de 10 s: al mantener la tecla solo se mueve la barra y se busca una vez, al soltar. Buscar en cada
     // repetición (veinte por segundo) vaciaba el decodificador sin parar y congelaba las cajas lentas.
     var pendingSeekMs by remember { mutableStateOf<Long?>(null) }
+
+    // En pausa, qué se está viendo. Se espera un momento: pausar y seguir no tiene que enseñar nada.
+    val pauseInfo by pause.info.collectAsStateWithLifecycle()
+    val pauseInfoEnabled by pause.enabled.collectAsStateWithLifecycle()
+    var pausedLong by remember { mutableStateOf(false) }
+    // Recién llegado de otra tele, hasta que se le da a seguir.
+    var played by remember { mutableStateOf(false) }
+    if (playback.isPlaying && !played) played = true
+    val arrivedFrom = pause.from.takeIf { !played }
+    val pauseInfoVisible = pausedLong && pauseInfoEnabled && pauseInfo != null && !scrubbing && controlsVisible && pendingSeekMs == null
+    LaunchedEffect(playback.paused, scrubbing) {
+        pausedLong = false
+        if (!playback.paused || scrubbing) return@LaunchedEffect
+        pause.load()
+        delay(PAUSE_INFO_DELAY_MS)
+        pausedLong = true
+    }
+    // De antemano, para que al pausar esté ya y para saber si hay escena poscréditos.
+    LaunchedEffect(Unit) {
+        delay(PAUSE_INFO_PRELOAD_MS)
+        pause.load()
+    }
+    val creditScene = pauseInfo?.creditScene
+    val creditsAt = remember(creditScene, chapters, playback.durationMs) {
+        creditScene?.let { creditsStart(playback.durationMs, chapters) }
+    }
+    var creditSceneShown by remember { mutableStateOf(false) }
+    var creditSceneVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(creditsAt) {
+        if (creditsAt == null || creditSceneShown) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { playback.positionMs }.first { it >= creditsAt }
+        creditSceneShown = true
+        creditSceneVisible = true
+        delay(CREDIT_SCENE_VISIBLE_MS)
+        creditSceneVisible = false
+    }
     var seekFromMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(pendingSeekMs) {
         val target = pendingSeekMs ?: return@LaunchedEffect
@@ -256,17 +289,9 @@ fun PlayerScreen(
     LaunchedEffect(itemUri, wantsNoBars, frameIs16x9) {
         val p = player
         if (!wantsNoBars || !frameIs16x9 || letterboxScale != null || itemUri == null || p == null) return@LaunchedEffect
-        val format = p.videoFormat
-        if (format?.codecs?.let { it.startsWith("dvhe.05") || it.startsWith("dvh1.05") } == true) {
-            letterboxScale = 1f
-            return@LaunchedEffect
-        }
         val duration = androidx.compose.runtime.snapshotFlow { playback.durationMs }.first { it > 0 }
         delay(1_500)
-        val pq = format?.let {
-            it.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 || it.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
-        } ?: false
-        letterboxScale = LetterboxDetector.measureScale(context, itemUri, pq, duration)
+        letterboxScale = LetterboxDetector.measureScale(viewModel.dataSourceFactory, itemUri, duration)
     }
     val barScale = if (frameIs16x9) letterboxScale ?: 1f else 1f
     LaunchedEffect(player) {
@@ -509,6 +534,8 @@ fun PlayerScreen(
             val playerView = remember(exoPlayer) {
                 PlayerView(context).apply {
                     useController = false
+                    // Sin pista de vídeo enseñaría la portada incrustada en el archivo.
+                    artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_OFF
                     keepScreenOn = true
                     isFocusable = false
                 }
@@ -579,15 +606,23 @@ fun PlayerScreen(
                     playback = playback,
                     scrubMs = scrubMs,
                     pendingMs = pendingSeekMs,
-                    thumbs = thumbs,
+                    storyboard = storyboard,
                     thumbnailsEnabled = thumbnailsEnabled,
                     touch = touch.enabled,
                     onTouchSeek = touch::seekBarSeek,
                     chapters = chapters,
                     speed = playbackSpeed,
+                    pauseInfo = pauseInfo.takeIf { pauseInfoVisible }?.let { shown ->
+                        { PauseInfo(pause.title, pause.chapter, shown, arrivedFrom) }
+                    },
                 )
             }
             touch.Buttons(isPlaying = playback.isPlaying) // Fork táctil
+            CreditSceneCard(
+                scene = creditScene,
+                visible = creditSceneVisible && !scrubbing && !pauseInfoVisible && !tracksOpen && !syncOpen,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = if (controlsVisible) 130.dp else 48.dp),
+            )
             seekFeedback?.let {
                 Text(
                     text = it,
@@ -626,6 +661,27 @@ fun PlayerScreen(
             }
         }
 
+        if (arrivedFrom != null && playback.paused && !pauseInfoVisible && !scrubbing && !tracksOpen) {
+            Text(
+                text = localizedStringResource(StringsR.string.handoff_arrived, arrivedFrom),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.7f), AppShapes.Dialog)
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+            )
+        }
+
+        if (handoffOpen) {
+            HandoffPanel(
+                viewModel = handoff,
+                snapshot = viewModel::snapshotForHandoff,
+                onClose = { handoffOpen = false },
+                onDone = onBack,
+            )
+        }
+
         if (tracksOpen && state == PlayerUiState.Playing) {
             player?.let {
                 TracksPanel(
@@ -655,6 +711,11 @@ fun PlayerScreen(
                     onAudioSelected = viewModel::rememberAudioLanguage,
                     onSubtitleSelected = viewModel::rememberSubtitleLanguage,
                     onSubtitlesOff = viewModel::rememberSubtitlesOff,
+                    onHandoff = {
+                        tracksOpen = false
+                        player?.pause()
+                        handoffOpen = true
+                    },
                     audioDelayMs = audioDelayMs,
                     onShiftAudioDelay = viewModel::shiftAudioDelay,
                     chapters = chapters,
@@ -751,6 +812,9 @@ private const val SEEK_COMMIT_MS = 300L
 private val NO_REPEAT_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar)
 private const val SEEK_SETTLE_MS = 450L
 private const val KEEP_AWAKE_PAUSED_MS = 5 * 60_000L
+private const val PAUSE_INFO_DELAY_MS = 600L
+private const val PAUSE_INFO_PRELOAD_MS = 9_000L
+private const val CREDIT_SCENE_VISIBLE_MS = 15_000L
 
 private fun seekStepMs(repeatCount: Int): Long = when {
     repeatCount > 20 -> 60_000L
@@ -761,10 +825,15 @@ private fun seekStepMs(repeatCount: Int): Long = when {
 @Stable
 private class PlaybackState {
     var isPlaying by mutableStateOf(false)
+
+    /** Parado a propósito, no porque esté cargando. */
+    var paused by mutableStateOf(false)
     var positionMs by mutableLongStateOf(0L)
     var durationMs by mutableLongStateOf(0L)
     var bufferedMs by mutableLongStateOf(0L)
 }
+
+private fun Player.isPaused() = !playWhenReady && playbackState == Player.STATE_READY
 
 @Composable
 private fun rememberPlaybackState(player: ExoPlayer?): PlaybackState {
@@ -775,9 +844,13 @@ private fun rememberPlaybackState(player: ExoPlayer?): PlaybackState {
                 state.isPlaying = isPlaying
             }
 
+            override fun onEvents(player: Player, events: Player.Events) {
+                state.paused = player.isPaused()
+            }
         }
         player?.addListener(listener)
         state.isPlaying = player?.isPlaying == true
+        state.paused = player?.isPaused() == true
         onDispose { player?.removeListener(listener) }
     }
     LaunchedEffect(player) {
@@ -800,23 +873,30 @@ private fun ControlsOverlay(
     playback: PlaybackState,
     scrubMs: Long?,
     pendingMs: Long?,
-    thumbs: SeekThumbnails?,
+    storyboard: Storyboard?,
     thumbnailsEnabled: Boolean,
     touch: Boolean = false, // Fork táctil: hueco para los botones, barra que se arrastra y sin ayudas del mando
     onTouchSeek: (fraction: Float, done: Boolean) -> Unit = { _, _ -> },
     chapters: List<com.shieldstream.tv.media.mkv.MediaChapter>,
     speed: Float,
+    /** En pausa: qué se está viendo y el reparto, encima de la barra y en lugar del título de arriba. */
+    pauseInfo: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = null,
 ) {
     val texts = rememberTexts()
     val shownMs = scrubMs ?: pendingMs ?: playback.positionMs
     Box(Modifier.fillMaxSize()) {
+        // La última se queda mientras se apaga: si no, los datos desaparecían de golpe.
+        var lastPauseInfo by remember { mutableStateOf(pauseInfo) }
+        if (pauseInfo != null) lastPauseInfo = pauseInfo
+        val pauseAlpha by animateFloatAsState(if (pauseInfo != null) 1f else 0f, tween(if (pauseInfo != null) 260 else 120), label = "pauseInfo")
+        if (pauseAlpha > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = pauseAlpha }.background(PauseShade))
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(150.dp)
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent))),
         )
-        Column(
+        if (pauseInfo == null) Column(
             Modifier.align(Alignment.TopStart).padding(start = if (touch) 72.dp else 48.dp, top = 28.dp, end = if (touch) 136.dp else 48.dp),
         ) {
             Text(
@@ -839,8 +919,11 @@ private fun ControlsOverlay(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
                 .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 32.dp),
         ) {
+            if (pauseAlpha > 0f && scrubMs == null) {
+                Column(Modifier.graphicsLayer { alpha = pauseAlpha }) { lastPauseInfo?.invoke(this) }
+            }
             if (scrubMs != null) {
-                SeekThumbnailStrip(thumbs = thumbs, targetMs = scrubMs, durationMs = playback.durationMs)
+                SeekThumbnailStrip(storyboard = storyboard, targetMs = scrubMs, durationMs = playback.durationMs)
                 Spacer(Modifier.height(18.dp))
             }
             if (touch) TouchSeekArea(onTouchSeek) { SeekBar(playback, shownMs, chapters) } else SeekBar(playback, shownMs, chapters)
@@ -895,6 +978,12 @@ private fun ControlsOverlay(
         }
     }
 }
+
+private val PauseShade = Brush.horizontalGradient(
+    0f to Color.Black.copy(alpha = 0.78f),
+    0.6f to Color.Black.copy(alpha = 0.5f),
+    1f to Color.Black.copy(alpha = 0.3f),
+)
 
 /**
  * Fraction of [durationMs] covered by [ms], or null while the duration is unknown (0 or less).

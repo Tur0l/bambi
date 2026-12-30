@@ -44,6 +44,7 @@ import com.shieldstream.tv.model.Category
 import com.shieldstream.tv.strings.localizedTitle
 import com.shieldstream.tv.ui.component.tvClickable
 import kotlinx.coroutines.delay
+import com.shieldstream.tv.ui.touch.TouchDialogScale
 
 private val Panel: Color get() = AppColors.Surface
 private val PanelFocused: Color get() = AppColors.SurfaceFocused
@@ -65,6 +66,7 @@ internal fun HomeCategoriesDialog(
         }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        TouchDialogScale { // Fork táctil
         Column(
             Modifier
                 .width(900.dp)
@@ -101,6 +103,7 @@ internal fun HomeCategoriesDialog(
                 DialogButton(localizedStringResource(StringsR.string.settings_show_all), onShowAll)
                 DialogButton(localizedStringResource(StringsR.string.settings_done), onClose)
             }
+        }
         }
     }
 }
